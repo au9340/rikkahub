@@ -1,0 +1,47 @@
+name: Sync upstream
+
+on:
+  # 每天 UTC 20:00（北京时间次日 04:00）同步一次上游
+  schedule:
+    - cron: '0 20 * * *'
+  # 支持手动触发
+  workflow_dispatch:
+
+# 避免多次同步同时改 origin 分支
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 需要强推 origin 分支
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # origin 分支只做上游镜像：不承载本地改动，可直接强推为上游最新提交
+      - name: Sync origin branch with upstream
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/rikkahub/rikkahub.git
+          git fetch upstream master --depth=1
+
+          BEFORE=$(git rev-parse origin || echo "none")
+          git checkout -B origin FETCH_HEAD
+          git push --force origin origin
+
+          AFTER=$(git rev-parse origin)
+          if [ "$BEFORE" = "$AFTER" ]; then
+            echo "上游无新提交，origin 已是最新（$AFTER）"
+          else
+            echo "origin 已更新：$BEFORE -> $AFTER"
+          fi
+          echo "### 上游同步结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 上游提交：\`$AFTER\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 同步前提交：\`$BEFORE\`" >> "$GITHUB_STEP_SUMMARY"
