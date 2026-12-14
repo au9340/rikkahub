@@ -14,6 +14,17 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+// versionCode 由「版本基数 × 10000 + 构建流水号」组成：
+// CI 每次提交通过 -PciBuildNumber 传入流水号，versionCode 因此随提交恒定递增，
+// 配合固定的签名证书，新包可以直接覆盖安装旧包完成升级。
+// 正式版本只增大基数，天然大于同一版本的所有构建包，不会出现装不回正式版的情况。
+val baseVersionCode = 202
+val ciBuildNumber = providers.gradleProperty("ciBuildNumber").orNull?.toIntOrNull() ?: 0
+
+// CI 通过 -PciAbi=arm64-v8a 只构建 arm64 包；本地构建保持 arm64 + x86_64，方便在模拟器上调试
+val ciAbi = providers.gradleProperty("ciAbi").orNull?.takeIf { it.isNotBlank() }
+val targetAbis = ciAbi?.let { listOf(it) } ?: listOf("arm64-v8a", "x86_64")
+
 android {
     namespace = "me.rerere.rikkahub"
     compileSdk {
@@ -26,13 +37,13 @@ android {
         applicationId = "me.rerere.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 202
+        versionCode = baseVersionCode * 10000 + ciBuildNumber
         versionName = "3.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += targetAbis
         }
     }
 
@@ -43,8 +54,9 @@ android {
             val isBuildingBundle = gradle.startParameter.taskNames.any { it.lowercase().contains("bundle") }
             isEnable = !isBuildingBundle
             reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = true
+            include(*targetAbis.toTypedArray())
+            // 只有一个 ABI 时不再额外产出 universal 包
+            isUniversalApk = ciAbi == null
         }
     }
 
